@@ -12,9 +12,10 @@ import cadquery as cq
 # ============================================================
 # Plate outline (X = length, Y = width), derived from the openings + margins.
 edge_margin = 10.0      # mm - openings to the long edges
-end_margin = 10.0       # mm - openings to the short (left/right) edges
+end_margin_near = 20.0  # mm - oval to the short edge at the tube end
+end_margin_far = 10.0   # mm - window to the short edge at the far end
 plate_t = 3.0           # mm - plate thickness (2 or 3)
-corner_r_near = 7.0     # mm - corners at the oval end (concentric with the corner holes)
+corner_r_near = 7.0     # mm - corners at the oval end (covered by the ears)
 corner_r_far = 10.0     # mm - corners at the far end and on the taper
 
 # Oval (stadium) where the tube meets the plate, outer size of the tube
@@ -37,11 +38,10 @@ stiff_gap = 14.0        # mm - gap between the two cross ribs (tube side, betwee
 
 # Mounting holes
 hole_d = 6.0            # mm
-corner_hole_inset = 7.0     # mm - two holes in the plate corners at the oval end, from both edges
-ear_r = 7.0             # mm - ear half-size: square ears beside the shutter, flush with the far end
+ear_r = 7.0             # mm - ear half-size: ears at all four corners, flush with the plate ends
 ear_out = 6.0           # mm - ear hole centre outside the long edge
 ear_extra = 6.0         # mm - extra ear length towards the plate centre (makes the ears rectangular)
-ear_from_end = 8.0      # mm - ear hole centre from the far end
+ear_from_end = 8.0      # mm - ear hole centre from the plate end
 head_d = 14.0           # mm - free diameter for the screw head inside the tube-side ring
 ear_corner_r = 2.0      # mm - outer (convex) corner radius of the ears
 ear_blend_r = 3.0       # mm - concave blend between ear and plate
@@ -81,9 +81,9 @@ eps = 0.01
 # ============================================================
 plate_w = oval_h + 2 * edge_margin
 oval_len = oval_straight + oval_h
-oval_cx = end_margin + oval_len / 2
+oval_cx = end_margin_near + oval_len / 2
 oval_cy = plate_w / 2
-plate_len = end_margin + oval_len + win_gap + win_len + end_margin
+plate_len = end_margin_near + oval_len + win_gap + win_len + end_margin_far
 widen = win_w - oval_h                  # far part is wider on the +Y side
 win_cy = edge_margin + win_w / 2
 z_plate = rib_out_h                 # plate bottom
@@ -91,7 +91,7 @@ z_top = z_plate + plate_t           # plate top
 
 
 def base_outline():
-    x1 = end_margin + oval_len                 # slope runs from oval end to window start
+    x1 = end_margin_near + oval_len                 # slope runs from oval end to window start
     x2 = x1 + win_gap
     pts = [(0, 0), (plate_len, 0), (plate_len, plate_w + widen),
            (x2, plate_w + widen), (x1, plate_w), (0, plate_w)]
@@ -113,13 +113,26 @@ def base_outline():
     return wp.close()
 
 
-ear_pts = [(plate_len - ear_from_end, -ear_out), (plate_len - ear_from_end, plate_w + widen + ear_out)]
-# Rectangular ears: from ear_r + ear_extra before the hole to the plate end, so they add nothing to the length
-_ear_x0 = plate_len - ear_from_end - ear_r - ear_extra
-_ears = (cq.Workplane("XY").moveTo(_ear_x0, -ear_out - ear_r)
-         .rect(plate_len - _ear_x0, plate_w + widen + 2 * (ear_out + ear_r), centered=False).extrude(1)
-         .cut(cq.Workplane("XY").moveTo(_ear_x0 - 1, corner_r_far)
-              .rect(plate_len - _ear_x0 + 2, plate_w + widen - 2 * corner_r_far, centered=False).extrude(1)))
+_ear_len = ear_from_end + ear_r + ear_extra     # along the plate, from the plate end
+ear_pts = [(plate_len - ear_from_end, -ear_out), (plate_len - ear_from_end, plate_w + widen + ear_out),
+           (ear_from_end, -ear_out), (ear_from_end, plate_w + ear_out)]
+
+
+def ear_bands(inset, height):
+    """Rectangular ears at both plate ends: a band across each end sticking out
+    past the long edges, with the middle (inset from the plate edges) removed."""
+    out = ear_out + ear_r
+    bands = None
+    for x0, width in ((plate_len - _ear_len, plate_w + widen), (0, plate_w)):
+        band = (cq.Workplane("XY").moveTo(x0, -out).rect(_ear_len, width + 2 * out, centered=False).extrude(height)
+                .cut(cq.Workplane("XY").moveTo(x0 - 1, inset)
+                     .rect(_ear_len + 2, width - 2 * inset, centered=False).extrude(height)))
+        bands = band if bands is None else bands.union(band)
+    return bands
+
+
+# Ears reach the plate ends, so they add nothing to the length
+_ears = ear_bands(max(corner_r_near, corner_r_far), 1)
 _body = base_outline().extrude(1).union(_ears)
 # offset out then in: rounds the concave ear-to-plate junctions, keeps the rest;
 # then in and out: rounds the convex ear corners
@@ -196,7 +209,7 @@ def tube(shrink, extend):
 plate = outline().extrude(plate_t).translate((0, 0, z_plate))
 # Shutter zone: 45 degree dovetail rails (print without supports), open at the
 # far end so the shutter slides out there. No tube-side rib in this zone.
-win_x0 = end_margin + oval_len + win_gap
+win_x0 = end_margin_near + oval_len + win_gap
 rail_x0 = win_x0 - win_overlap
 shutter_w = win_w + 2 * win_overlap             # bottom (wide) face
 shutter_len = win_len + 2 * win_overlap
@@ -227,13 +240,12 @@ stiff = (cq.Workplane("XY").rect(stiff_gap + 2 * rib_in_w, 2 * (plate_w + widen)
          .cut(cq.Workplane("XY").rect(stiff_gap, 2 * (plate_w + widen)).extrude(rib_in_h))
          .translate((stiff_cx, 0, 0)).intersect(outline().extrude(rib_in_h)).translate((0, 0, z_top)))
 
-mid_w = plate_w + widen * (stiff_cx - end_margin - oval_len) / win_gap    # plate width on the slope
-hole_pts = ear_pts + [(corner_hole_inset, corner_hole_inset), (corner_hole_inset, plate_w - corner_hole_inset),
-                      (stiff_cx, mid_w / 2)]
+mid_w = plate_w + widen * (stiff_cx - end_margin_near - oval_len) / win_gap    # plate width on the slope
+hole_pts = ear_pts + [(stiff_cx, mid_w / 2)]
 holes = cq.Workplane("XY").pushPoints(hole_pts).circle(hole_d / 2).extrude(z_top + rail_h + 2).translate((0, 0, -1))
 
-# Rings around the in-plate holes (corners at the oval end + the middle one):
-# body side like the ears (plate rests on them when screwed down), tube side around the screw head
+# Rings around the in-plate (middle) hole: body side like the ears (plate rests
+# on it when screwed down), tube side around the screw head
 ring_pts = hole_pts[len(ear_pts):]
 rings = (
     cq.Workplane("XY").pushPoints(ring_pts).circle(ear_r).circle(ear_r - rib_out_w).extrude(rib_out_h)
@@ -241,9 +253,13 @@ rings = (
     .union(cq.Workplane("XY").pushPoints(ring_pts).circle(head_d / 2 + rib_in_w).circle(head_d / 2).extrude(rib_in_h)
            .intersect(outline().extrude(rib_in_h)).translate((0, 0, z_top)))
 )
-# Free space for the screw heads: near the corners the perimeter rib runs through it
-head_clear = (cq.Workplane("XY").pushPoints(ring_pts).circle(head_d / 2).extrude(rib_in_h + rail_h)
-              .translate((0, 0, z_top)))
+# Free space for the screw heads: the middle ring bore, and no tube-side rib
+# on the tube-end ears (1 mm into the plate: a 14 mm head reaches that far)
+head_clear = cq.Workplane("XY").pushPoints(ring_pts).circle(head_d / 2).extrude(rib_in_h + rail_h)
+for _y in (-50, plate_w - 1):
+    head_clear = head_clear.union(cq.Workplane("XY").moveTo(-1, _y)
+                                  .rect(_ear_len + ear_blend_r + 2, 51, centered=False).extrude(rib_in_h + rail_h))
+head_clear = head_clear.translate((0, 0, z_top))
 
 half = shutter_w / 2
 shutter = (
@@ -311,10 +327,7 @@ clamp = (
 # Frame ears: bridge along the plate edge closes each ear, the cell is filled
 # around a round hole (same bore as the body-side rings)
 ear_fill = (
-    cq.Workplane("XY").moveTo(_ear_x0, -ear_out - ear_r)
-    .rect(plate_len - _ear_x0, plate_w + widen + 2 * (ear_out + ear_r), centered=False).extrude(rib_out_h)
-    .cut(cq.Workplane("XY").moveTo(_ear_x0 - 1, rib_out_w)
-         .rect(plate_len - _ear_x0 + 2, plate_w + widen - 2 * rib_out_w, centered=False).extrude(rib_out_h))
+    ear_bands(rib_out_w, rib_out_h)
     .cut(cq.Workplane("XY").pushPoints(ear_pts).circle(ear_r - rib_out_w).extrude(rib_out_h))
     .intersect(outline().extrude(rib_out_h))
 )
