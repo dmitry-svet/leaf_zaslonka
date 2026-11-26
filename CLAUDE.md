@@ -1,7 +1,8 @@
 # leaf_zaslonka
 
 Parametric 3D-printable parts for a parking-heater air duct on a Nissan Leaf:
-plate with an oval-to-round 45 degree tube, body-side frame, sliding shutter,
+plate with an oval-to-round 45 degree tube (plus a second plate version with
+the tube reversed and a thermostat seat), body-side frame, sliding shutter,
 clamp bar. One CadQuery script, `zaslonka.py`. User-facing docs: `README.md`.
 
 ## Skill
@@ -26,7 +27,8 @@ Plain build, no previews: `.venv/bin/python zaslonka.py`.
 
 ## Outputs
 
-Per part (`zaslonka`, `zaslonka_frame`, `zaslonka_shutter`, `zaslonka_clamp`):
+Per part (`zaslonka`, `zaslonka_rev`, `zaslonka_frame`, `zaslonka_shutter`,
+`zaslonka_clamp`):
 
 - `<name>.stl`, `<name>.step` - nominal size.
 - `print_<name>.stl` - scaled by `1/(1 - shrinkage)` (2%), for the slicer.
@@ -37,9 +39,12 @@ All of them are committed.
 ## Model conventions
 
 - All dimensions live in the `PARAMETERS` block. Derived values go in `MODEL`.
+- `assemble(sign, out_len, extra, extra_cut)` builds a plate version. `result`
+  is the main one, `result_rev` the reversed tube with the sensor seat. Frame,
+  shutter and clamp are shared by both.
 - `result` is the full assembly (plate + body-side rib). It is split by a slab
   at `rib_out_h` into `frame` (below) and `body` (above, moved down to z = 0).
-  Body-side features must be added to `result` before the split.
+  Body-side features must be added inside `assemble` (before the split).
 - The plate outline is `outline_wire`; ribs, rails and the frame ear fill are
   clipped to it. Change the outline there, not per feature.
 - Tube wall grows inward: the outer tube size must not change.

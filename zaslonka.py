@@ -68,6 +68,20 @@ clamp_t = 3.0           # mm - bar thickness (length = plate width at the middle
 nut_af = 10.0           # mm - M6 nut across flats (DIN 934)
 nut_h = 5.0             # mm - nut pocket depth = boss height above the bar
 
+# Second plate version (zaslonka_rev): tube bent away from the plate centre,
+# longer outlet with a seat for a KSD302 thermostat below the hose zone
+sensor_zone = 22.0      # mm - extra straight outlet for the sensor seat (hose still gets outlet_len)
+sensor_cap_d = 16.0     # mm - thermostat cap diameter
+sensor_fit = 0.2        # mm - cap to hole, per side
+sensor_pitch = 24.0     # mm - flange screw spacing (KSD301/302 standard: CHECK)
+sensor_screw_d = 2.5    # mm - pilot holes for M3 screws
+sensor_screw_depth = 5.0    # mm - blind, does not reach the air channel
+sensor_pad_len = 34.0   # mm - seat pad around the tube
+sensor_pad_w = 20.0     # mm - seat pad along the tube
+sensor_face = 0.5       # mm - flat seat face above the tube surface
+sensor_skin = 0.6       # mm - skin left over the cap hole on the inside: cut it out to fit the sensor
+sensor_side = -1        # which side of the tube: -1 = towards y = 0 (the straight long edge), +1 = opposite
+
 # Material
 shrinkage = 0.02        # print shrinkage: print_*.stl are scaled up by 1/(1-shrinkage). Nominal files stay 1:1
 
@@ -177,8 +191,18 @@ def section(origin, theta, h, s):
     return cq.Wire.assembleEdges([cq.Edge.makeSpline(pts, periodic=True)])
 
 
-def tube(shrink, extend):
-    """Loft along rise -> bend -> outlet. shrink: wall offset, extend: overshoot."""
+def tube_frame(sign, along):
+    """Point on the outlet axis, `along` mm past the bend end, and the axis direction."""
+    ang = math.radians(bend_angle)
+    end_dir = cq.Vector(sign * math.sin(ang), 0, math.cos(ang))
+    bend_end = cq.Vector(oval_cx + sign * bend_r * (1 - math.cos(ang)), oval_cy,
+                         z_top + rise_len + bend_r * math.sin(ang))
+    return bend_end + end_dir * along, end_dir
+
+
+def tube(shrink, extend, sign=1, out_len=outlet_len):
+    """Loft along rise -> bend -> outlet. shrink: wall offset, extend: overshoot,
+    sign: +1 bends towards the window, -1 away from it."""
     base = cq.Vector(oval_cx, oval_cy, z_plate)
     rise_top = z_top + rise_len
     ang = math.radians(bend_angle)
@@ -189,14 +213,14 @@ def tube(shrink, extend):
     for i in range(1, n_bend + 1):
         t = i / n_bend
         th = ang * t
-        pos = cq.Vector(oval_cx + bend_r * (1 - math.cos(th)), oval_cy,
+        pos = cq.Vector(oval_cx + sign * bend_r * (1 - math.cos(th)), oval_cy,
                         rise_top + bend_r * math.sin(th))
-        stations.append((pos, th, t))
-    end_dir = cq.Vector(math.sin(ang), 0, math.cos(ang))
+        stations.append((pos, sign * th, t))
+    end_dir = cq.Vector(sign * math.sin(ang), 0, math.cos(ang))
     bend_end = stations[-1][0]
-    n_out = max(1, round((outlet_len + extend) / step))
+    n_out = max(1, round((out_len + extend) / step))
     for i in range(1, n_out + 1):
-        stations.append((bend_end + end_dir * ((outlet_len + extend) * i / n_out), ang, 1.0))
+        stations.append((bend_end + end_dir * ((out_len + extend) * i / n_out), sign * ang, 1.0))
     wires = []
     for pos, th, t in stations:
         blend = t * t * (3 - 2 * t)                 # smooth oval -> round
@@ -284,17 +308,54 @@ shutter = shutter.intersect(
     cq.Workplane("XY").box(shutter_len, shutter_w, shutter_t + grip_h + 1, centered=(False, True, False))
     .edges("|Z").fillet(shutter_r)
 ).union(loop)
-result = (
-    plate
-    .union(rib(rib_in_w, rib_in_h, z_top).cut(open_end))
-    .union(rib(rib_out_w, rib_out_h, 0))
-    .union(tube(0, 0))
-    .union(rail(1)).union(rail(-1)).union(stop).union(stiff).union(rings)
-    .cut(window)
-    .cut(holes)
-    .cut(tube(tube_wall, 1.0))
-    .cut(head_clear)
+# Frame ears: bridge along the plate edge closes each ear, the cell is filled
+# around a round hole (same bore as the body-side rings)
+ear_fill = (
+    ear_bands(rib_out_w, rib_out_h)
+    .cut(cq.Workplane("XY").pushPoints(ear_pts).circle(ear_r - rib_out_w).extrude(rib_out_h))
+    .intersect(outline().extrude(rib_out_h))
 )
+
+
+def assemble(sign=1, out_len=outlet_len, extra=None, extra_cut=None):
+    """Plate + frame as one solid. extra: solid added before the tube bore is cut,
+    extra_cut: solid cut at the very end."""
+    part = (
+        plate
+        .union(rib(rib_in_w, rib_in_h, z_top).cut(open_end))
+        .union(rib(rib_out_w, rib_out_h, 0))
+        .union(tube(0, 0, sign, out_len))
+        .union(rail(1)).union(rail(-1)).union(stop).union(stiff).union(rings).union(ear_fill)
+    )
+    if extra is not None:
+        part = part.union(extra)
+    part = part.cut(window).cut(holes).cut(tube(tube_wall, 1.0, sign, out_len)).cut(head_clear)
+    if extra_cut is not None:
+        part = part.cut(extra_cut)
+    return part
+
+
+result = assemble()
+
+# Sensor seat for the reversed version: flat pad on the side of the outlet, long
+# axis around the tube. Cap hole from the pad face down to a thin skin at the
+# inner wall, two blind pilot holes for the flange screws.
+rev_len = sensor_zone + outlet_len
+_p, _axis = tube_frame(-1, sensor_zone / 2)
+_n = cq.Vector(0, sensor_side, 0)
+_face = tube_od / 2 + sensor_face
+_seat = cq.Workplane(cq.Plane(origin=_p + _n * _face, xDir=_axis.cross(_n), normal=_n))
+_pad_r = 2.0
+sensor_pad = (_seat.polyline([(sensor_pad_len / 2 - _pad_r, 0), (0, sensor_pad_w / 2 - _pad_r),
+                              (-sensor_pad_len / 2 + _pad_r, 0), (0, -sensor_pad_w / 2 + _pad_r)]).close()
+              .offset2D(_pad_r).extrude(-_face))
+sensor_cut = (
+    _seat.circle(sensor_cap_d / 2 + sensor_fit).extrude(-_face)
+    .cut(tube(tube_wall - sensor_skin, 1.0, -1, rev_len))
+    .union(_seat.pushPoints([(sensor_pitch / 2, 0), (-sensor_pitch / 2, 0)])
+           .circle(sensor_screw_d / 2).extrude(-sensor_screw_depth))
+)
+result_rev = assemble(-1, rev_len, sensor_pad, sensor_cut)
 
 # Clamp bar: flat strip with edge ribs along the long sides on both faces.
 # Bottom face (towards the plate): ring around the hole. Top face: boss with a
@@ -324,20 +385,12 @@ clamp = (
 # ============================================================
 # EXPORT
 # ============================================================
-# Frame ears: bridge along the plate edge closes each ear, the cell is filled
-# around a round hole (same bore as the body-side rings)
-ear_fill = (
-    ear_bands(rib_out_w, rib_out_h)
-    .cut(cq.Workplane("XY").pushPoints(ear_pts).circle(ear_r - rib_out_w).extrude(rib_out_h))
-    .intersect(outline().extrude(rib_out_h))
-)
-result = result.union(ear_fill)
-
 # The body-side rib and rings go into a separate frame, so the plate prints flat
 # on the bed without supports. The mounting screws clamp the frame under the plate.
 _slab = cq.Workplane("XY").rect(4 * plate_len, 4 * plate_len).extrude(rib_out_h)
 frame = result.intersect(_slab)
 body = result.cut(_slab).translate((0, 0, -rib_out_h))
+body_rev = result_rev.cut(_slab).translate((0, 0, -rib_out_h))
 
 # Nominal size: <name>.stl + <name>.step. For printing: print_<name>.stl, the
 # nominal mesh scaled up for shrinkage (scaling the B-rep first gave a
@@ -346,7 +399,7 @@ import numpy as np
 import trimesh
 
 scale = 1 / (1 - shrinkage)
-for part, name in ((body, "zaslonka"), (frame, "zaslonka_frame"), (shutter, "zaslonka_shutter"),
+for part, name in ((body, "zaslonka"), (body_rev, "zaslonka_rev"), (frame, "zaslonka_frame"), (shutter, "zaslonka_shutter"),
                    (clamp, "zaslonka_clamp")):
     cq.exporters.export(part, f"{name}.stl", tolerance=0.01, angularTolerance=0.1)
     cq.exporters.export(part, f"{name}.step")
