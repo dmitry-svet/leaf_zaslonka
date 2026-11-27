@@ -30,6 +30,12 @@ Plain build, no previews: `.venv/bin/python zaslonka.py`.
 Per part (`zaslonka`, `zaslonka_rev`, `zaslonka_frame`, `zaslonka_shutter`,
 `zaslonka_clamp`):
 
+Split set for a 220 mm bed: `zaslonka_split_tube`, `zaslonka_rev_split_tube`,
+`zaslonka_split_win` (shared), `zaslonka_frame_split_tube`,
+`zaslonka_frame_split_win`. They are cut from the full parts in the EXPORT
+block (half-lap from `lap_x0` to `lap_x1`), so model changes reach them
+automatically. Each must fit 220 x 220 after scaling.
+
 - `<name>.stl`, `<name>.step` - nominal size.
 - `print_<name>.stl` - scaled by `1/(1 - shrinkage)` (2%), for the slicer.
 - `<name>_preview.png` - render of the nominal part.

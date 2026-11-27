@@ -392,6 +392,33 @@ frame = result.intersect(_slab)
 body = result.cut(_slab).translate((0, 0, -rib_out_h))
 body_rev = result_rev.cut(_slab).translate((0, 0, -rib_out_h))
 
+# Split versions for a 220 mm bed: half-lap joint across the cross-rib zone,
+# the middle screw goes through both tongues. The tube half keeps the lower
+# tongue (prints flat), the window half the upper one with the cross ribs
+# (needs support under the tongue). The window half is the same for both tubes.
+lap_x0 = stiff_cx - stiff_gap / 2 - rib_in_w
+lap_x1 = rail_x0
+z_lap = z_plate + plate_t / 2
+_big = 4 * plate_len
+
+
+def _tube_side(gap):
+    """Space taken by the tube half, grown by `gap` along X."""
+    return (cq.Workplane("XY").box(_big, _big, _big, centered=(False, True, False))
+            .translate((lap_x0 + gap - _big, 0, z_lap))
+            .union(cq.Workplane("XY").box(_big, _big, _big, centered=(False, True, False))
+                   .translate((lap_x1 + gap - _big, 0, z_lap - _big)))
+            .translate((0, 0, -rib_out_h)))
+
+
+split_tube = body.intersect(_tube_side(0))
+split_rev_tube = body_rev.intersect(_tube_side(0))
+split_win = body.cut(_tube_side(fit_clearance))
+# Frame: butt cut at the lap start, the loose washer stays with the window half
+_frame_cut = cq.Workplane("XY").box(_big, _big, _big, centered=(False, True, True)).translate((lap_x0 - _big, 0, 0))
+frame_split_tube = frame.intersect(_frame_cut)
+frame_split_win = frame.cut(_frame_cut)
+
 # Nominal size: <name>.stl + <name>.step. For printing: print_<name>.stl, the
 # nominal mesh scaled up for shrinkage (scaling the B-rep first gave a
 # non-watertight mesh).
@@ -400,7 +427,10 @@ import trimesh
 
 scale = 1 / (1 - shrinkage)
 for part, name in ((body, "zaslonka"), (body_rev, "zaslonka_rev"), (frame, "zaslonka_frame"), (shutter, "zaslonka_shutter"),
-                   (clamp, "zaslonka_clamp")):
+                   (clamp, "zaslonka_clamp"),
+                   (split_tube, "zaslonka_split_tube"), (split_rev_tube, "zaslonka_rev_split_tube"),
+                   (split_win, "zaslonka_split_win"),
+                   (frame_split_tube, "zaslonka_frame_split_tube"), (frame_split_win, "zaslonka_frame_split_win")):
     cq.exporters.export(part, f"{name}.stl", tolerance=0.01, angularTolerance=0.1)
     cq.exporters.export(part, f"{name}.step")
     mesh = trimesh.load_mesh(f"{name}.stl")
