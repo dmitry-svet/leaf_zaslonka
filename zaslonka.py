@@ -68,8 +68,8 @@ clamp_t = 3.0           # mm - bar thickness (length = plate width at the middle
 nut_af = 10.0           # mm - M6 nut across flats (DIN 934)
 nut_h = 5.0             # mm - nut pocket depth = boss height above the bar
 
-# Second plate version (zaslonka_rev): tube bent away from the plate centre,
-# longer outlet with a seat for a KSD302 thermostat below the hose zone
+# Seat for a KSD302 thermostat on the outlet, below the hose zone (both plate
+# versions; zaslonka_rev has the tube bent away from the plate centre)
 sensor_zone = 22.0      # mm - extra straight outlet for the sensor seat (hose still gets outlet_len)
 sensor_cap_d = 16.0     # mm - thermostat cap diameter
 sensor_fit = 0.2        # mm - cap to hole, per side
@@ -335,27 +335,34 @@ def assemble(sign=1, out_len=outlet_len, extra=None, extra_cut=None):
     return part
 
 
-result = assemble()
-
-# Sensor seat for the reversed version: flat pad on the side of the outlet, long
-# axis around the tube. Cap hole from the pad face down to a thin skin at the
-# inner wall, two blind pilot holes for the flange screws.
+# Sensor seat: flat pad on the side of the outlet, long axis around the tube.
+# Cap hole from the pad face down to a thin skin at the inner wall, two blind
+# pilot holes for the flange screws. Both plate versions get it, so both
+# outlets are longer by sensor_zone.
 rev_len = sensor_zone + outlet_len
-_p, _axis = tube_frame(-1, sensor_zone / 2)
-_n = cq.Vector(0, sensor_side, 0)
 _face = tube_od / 2 + sensor_face
-_seat = cq.Workplane(cq.Plane(origin=_p + _n * _face, xDir=_axis.cross(_n), normal=_n))
 _pad_r = 2.0
-sensor_pad = (_seat.polyline([(sensor_pad_len / 2 - _pad_r, 0), (0, sensor_pad_w / 2 - _pad_r),
-                              (-sensor_pad_len / 2 + _pad_r, 0), (0, -sensor_pad_w / 2 + _pad_r)]).close()
-              .offset2D(_pad_r).extrude(-_face))
-sensor_cut = (
-    _seat.circle(sensor_cap_d / 2 + sensor_fit).extrude(-_face)
-    .cut(tube(tube_wall - sensor_skin, 1.0, -1, rev_len))
-    .union(_seat.pushPoints([(sensor_pitch / 2, 0), (-sensor_pitch / 2, 0)])
-           .circle(sensor_screw_d / 2).extrude(-sensor_screw_depth))
-)
-result_rev = assemble(-1, rev_len, sensor_pad, sensor_cut)
+
+
+def sensor(sign):
+    """Seat pad and its cut for the tube bent to `sign`."""
+    p, axis = tube_frame(sign, sensor_zone / 2)
+    n = cq.Vector(0, sensor_side, 0)
+    seat = cq.Workplane(cq.Plane(origin=p + n * _face, xDir=axis.cross(n), normal=n))
+    pad = (seat.polyline([(sensor_pad_len / 2 - _pad_r, 0), (0, sensor_pad_w / 2 - _pad_r),
+                          (-sensor_pad_len / 2 + _pad_r, 0), (0, -sensor_pad_w / 2 + _pad_r)]).close()
+           .offset2D(_pad_r).extrude(-_face))
+    cut = (
+        seat.circle(sensor_cap_d / 2 + sensor_fit).extrude(-_face)
+        .cut(tube(tube_wall - sensor_skin, 1.0, sign, rev_len))
+        .union(seat.pushPoints([(sensor_pitch / 2, 0), (-sensor_pitch / 2, 0)])
+               .circle(sensor_screw_d / 2).extrude(-sensor_screw_depth))
+    )
+    return pad, cut
+
+
+result = assemble(1, rev_len, *sensor(1))
+result_rev = assemble(-1, rev_len, *sensor(-1))
 
 # Clamp bar: flat strip with edge ribs along the long sides on both faces.
 # Bottom face (towards the plate): ring around the hole. Top face: boss with a
@@ -403,12 +410,12 @@ _big = 4 * plate_len
 
 
 def _tube_side(gap):
-    """Space taken by the tube half, grown by `gap` along X."""
-    return (cq.Workplane("XY").box(_big, _big, _big, centered=(False, True, False))
-            .translate((lap_x0 + gap - _big, 0, z_lap))
-            .union(cq.Workplane("XY").box(_big, _big, _big, centered=(False, True, False))
-                   .translate((lap_x1 + gap - _big, 0, z_lap - _big)))
-            .translate((0, 0, -rib_out_h)))
+    """Space taken by the tube half, grown by `gap` along X. Above the plate
+    features it is everything: the tube end hangs over the window half."""
+    def box(x1, z0):
+        return cq.Workplane("XY").box(_big, _big, _big, centered=(False, True, False)).translate((x1 - _big, 0, z0))
+    return (box(lap_x0 + gap, z_lap).union(box(lap_x1 + gap, z_lap - _big))
+            .union(box(_big / 2, z_top + rail_h + 1)).translate((0, 0, -rib_out_h)))
 
 
 split_tube = body.intersect(_tube_side(0))

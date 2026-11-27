@@ -46,7 +46,8 @@ All of them are committed.
 
 - All dimensions live in the `PARAMETERS` block. Derived values go in `MODEL`.
 - `assemble(sign, out_len, extra, extra_cut)` builds a plate version. `result`
-  is the main one, `result_rev` the reversed tube with the sensor seat. Frame,
+  is the main one, `result_rev` the reversed tube. Both get the sensor seat
+  from `sensor(sign)` and an outlet longer by `sensor_zone`. Frame,
   shutter and clamp are shared by both.
 - `result` is the full assembly (plate + body-side rib). It is split by a slab
   at `rib_out_h` into `frame` (below) and `body` (above, moved down to z = 0).
