@@ -28,7 +28,7 @@ tube_wall = 3.0         # mm - grows inward: outer size stays
 rise_len = 0.0          # mm - straight oval part above the plate
 bend_angle = 45.0       # deg - tilt toward +X (far end of the plate)
 bend_r = 40.0           # mm - centreline bend radius (min ~36: half oval length)
-outlet_len = 20.0       # mm - straight round part for the hose
+outlet_len = 30.0       # mm - free round part for the hose, above the sensor seat
 
 # Perimeter ribs
 rib_in_w, rib_in_h = 3.0, 2.0     # mm - tube side
@@ -70,7 +70,8 @@ nut_h = 5.0             # mm - nut pocket depth = boss height above the bar
 
 # Seat for a KSD302 thermostat on the outlet, below the hose zone (both plate
 # versions; zaslonka_rev has the tube bent away from the plate centre)
-sensor_zone = 22.0      # mm - extra straight outlet for the sensor seat (hose still gets outlet_len)
+sensor_zone = 12.0      # mm - extra straight outlet below the hose zone; the seat pad ends here
+                        #      and its lower part sits on the end of the bend
 sensor_cap_d = 16.0     # mm - thermostat cap diameter
 sensor_fit = 0.2        # mm - cap to hole, per side
 sensor_pitch = 24.0     # mm - flange screw spacing (KSD301/302 standard: CHECK)
@@ -346,7 +347,7 @@ _pad_r = 2.0
 
 def sensor(sign):
     """Seat pad and its cut for the tube bent to `sign`."""
-    p, axis = tube_frame(sign, sensor_zone / 2)
+    p, axis = tube_frame(sign, sensor_zone - sensor_pad_w / 2)
     n = cq.Vector(0, sensor_side, 0)
     seat = cq.Workplane(cq.Plane(origin=p + n * _face, xDir=axis.cross(n), normal=n))
     pad = (seat.polyline([(sensor_pad_len / 2 - _pad_r, 0), (0, sensor_pad_w / 2 - _pad_r),
