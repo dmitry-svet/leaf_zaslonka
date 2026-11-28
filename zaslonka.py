@@ -80,7 +80,7 @@ sensor_screw_depth = 5.0    # mm - blind, does not reach the air channel
 sensor_pad_len = 34.0   # mm - seat pad around the tube
 sensor_pad_w = 20.0     # mm - seat pad along the tube
 sensor_face = 0.5       # mm - flat seat face above the tube surface
-sensor_skin = 0.6       # mm - skin left over the cap hole on the inside: cut it out to fit the sensor
+sensor_skin = tube_wall # mm - wall left under the cap hole (full tube wall): cut it out to fit the sensor
 sensor_side = -1        # which side of the tube: -1 = towards y = 0 (the straight long edge), +1 = opposite
 
 # Material
